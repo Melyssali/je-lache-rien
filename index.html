@@ -43,10 +43,10 @@
 <main>
   <section id="formulaire">
     <h1>Écris-lui un message pour l'encourager</h1>
-    <p>Ton message s'affichera sur ses photos, sur l'écran de son iPhone, avec ton prénom en dessous.</p>
+    <p>Ton message s'affichera sur ses photos, sur l'écran de son iPhone, avec ton prénom ou ton surnom en dessous.</p>
     <form id="envoi">
       <div class="champ">
-        <label for="prenom">Ton prénom</label>
+        <label for="prenom">Ton prénom ou ton surnom</label>
         <input id="prenom" maxlength="30" autocomplete="given-name" required>
       </div>
       <label for="texte">Ton message</label>
@@ -88,7 +88,7 @@
     const prenom = $("prenom").value.trim();
     const texte = $("texte").value.trim();
     $("erreur").textContent = "";
-    if (!prenom) { $("erreur").textContent = "Écris ton prénom."; return; }
+    if (!prenom) { $("erreur").textContent = "Écris ton prénom ou ton surnom."; return; }
     if (!texte) { $("erreur").textContent = "Écris ton message."; return; }
     $("bouton").disabled = true;
     $("bouton").textContent = "Envoi…";
