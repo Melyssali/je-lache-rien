@@ -33,6 +33,9 @@
     padding: 15px; background: var(--bleu); cursor: pointer;
   }
   button:disabled { opacity: .5; }
+  button.second { color: var(--bleu); background: #fff; border: 1.5px solid var(--bleu); padding: 12px; }
+  .aide { font-size: 14px; color: #888; margin: 6px 0 18px; }
+  #apercu { display: block; width: 100%; max-height: 260px; object-fit: cover; border-radius: 14px; margin: 0 0 8px; }
   .erreur { color: #b3261e; margin: 12px 0 0; font-size: 15px; }
   .cache { display: none; }
   .merci { text-align: center; }
@@ -52,6 +55,11 @@
       <label for="texte">Ton message</label>
       <textarea id="texte" maxlength="100" placeholder="J’ai hâte de notre prochain fou rire toutes les deux." required></textarea>
       <div class="compte"><span id="compte">0</span> / 100</div>
+      <label for="choisir">Une photo, si tu veux</label>
+      <img id="apercu" class="cache" alt="La photo que tu as choisie">
+      <button id="choisir" class="second" type="button">Ajouter une photo</button>
+      <input id="fichier" class="cache" type="file" accept="image/*">
+      <div class="aide">Si tu ajoutes une photo, ton message s'affichera sur ta photo.</div>
       <button id="bouton" type="submit">Envoyer le message</button>
       <div id="erreur" class="erreur" role="alert"></div>
     </form>
@@ -83,6 +91,67 @@
   $("prenom").value = localStorage.getItem("prenom") || "";
   $("texte").addEventListener("input", () => { $("compte").textContent = $("texte").value.length; });
 
+  // La photo choisie, réduite, en base64. Vide s'il n'y en a pas.
+  let photo = "";
+
+  // Réduit la photo avant l'envoi : 1600 px au plus, en JPEG, moins de 900 Ko.
+  async function reduire(fichier) {
+    const adresse = URL.createObjectURL(fichier);
+    try {
+      const image = new Image();
+      image.src = adresse;
+      await image.decode();
+      const k = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
+      const toile = document.createElement("canvas");
+      toile.width = Math.max(1, Math.round(image.naturalWidth * k));
+      toile.height = Math.max(1, Math.round(image.naturalHeight * k));
+      const dessin = toile.getContext("2d");
+      dessin.fillStyle = "#fff";
+      dessin.fillRect(0, 0, toile.width, toile.height);
+      dessin.drawImage(image, 0, 0, toile.width, toile.height);
+      let qualite = 0.82;
+      let resultat = toile.toDataURL("image/jpeg", qualite);
+      while (resultat.length > 1100000 && qualite > 0.35) {
+        qualite -= 0.12;
+        resultat = toile.toDataURL("image/jpeg", qualite);
+      }
+      if (!resultat.startsWith("data:image/jpeg;base64,") || resultat.length > 1100000) throw new Error("photo");
+      return resultat;
+    } finally {
+      URL.revokeObjectURL(adresse);
+    }
+  }
+
+  function enleverPhoto() {
+    photo = "";
+    $("fichier").value = "";
+    $("apercu").classList.add("cache");
+    $("apercu").removeAttribute("src");
+    $("choisir").textContent = "Ajouter une photo";
+  }
+
+  $("choisir").addEventListener("click", () => {
+    if (photo) enleverPhoto(); else $("fichier").click();
+  });
+
+  $("fichier").addEventListener("change", async () => {
+    const fichier = $("fichier").files[0];
+    if (!fichier) return;
+    $("erreur").textContent = "";
+    $("choisir").disabled = true;
+    try {
+      const resultat = await reduire(fichier);
+      photo = resultat.slice(resultat.indexOf(",") + 1);
+      $("apercu").src = resultat;
+      $("apercu").classList.remove("cache");
+      $("choisir").textContent = "Enlever la photo";
+    } catch {
+      enleverPhoto();
+      $("erreur").textContent = "Cette photo ne peut pas être ajoutée. Choisis-en une autre.";
+    }
+    $("choisir").disabled = false;
+  });
+
   $("envoi").addEventListener("submit", async (e) => {
     e.preventDefault();
     const prenom = $("prenom").value.trim();
@@ -96,16 +165,21 @@
       const r = await fetch(SERVEUR + "/rest/v1/rpc/jlr_envoyer", {
         method: "POST",
         headers: { "Content-Type": "application/json", apikey: CLE, Authorization: "Bearer " + CLE },
-        body: JSON.stringify({ p_lien: lien, p_prenom: prenom, p_texte: texte }),
+        body: JSON.stringify(photo
+          ? { p_lien: lien, p_prenom: prenom, p_texte: texte, p_photo: photo }
+          : { p_lien: lien, p_prenom: prenom, p_texte: texte }),
       });
       if (r.ok) {
         localStorage.setItem("prenom", prenom);
         $("texte").value = ""; $("compte").textContent = "0";
+        enleverPhoto();
         montrer("merci");
       } else {
         const corps = await r.text();
         if (corps.includes("lien inconnu")) montrer("mauvaisLien");
         else if (corps.includes("trop de messages")) $("erreur").textContent = "Elle a déjà reçu beaucoup de messages aujourd'hui. Réessaie demain.";
+        else if (corps.includes("trop de photos")) $("erreur").textContent = "Elle a déjà reçu beaucoup de photos aujourd'hui. Enlève la photo pour envoyer ton message, ou réessaie demain.";
+        else if (corps.includes("photo")) $("erreur").textContent = "La photo n'a pas pu être envoyée. Choisis-en une autre, ou enlève-la.";
         else $("erreur").textContent = "Le message n'est pas parti. Réessaie.";
       }
     } catch {
